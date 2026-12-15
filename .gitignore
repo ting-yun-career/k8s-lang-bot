@@ -4,4 +4,4 @@ __pycache__/
 node_modules/
 dist/
 *.tsbuildinfo
-db.env
+data/

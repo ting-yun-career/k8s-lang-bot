@@ -1,6 +1,7 @@
 """LLM provider factory, selected by env vars."""
 
 import os
+import re
 from functools import lru_cache
 
 from langchain_core.language_models import BaseChatModel
@@ -8,7 +9,7 @@ from langchain_core.language_models import BaseChatModel
 TIMEOUT_SECONDS = 120  # ollama on CPU is slow
 
 DEFAULT_MODELS = {
-    "ollama": "qwen3:4b-instruct-2507-q4_K_M",
+    "ollama": "gemma4:26b",
     "claude": "claude-opus-5-5",
     "openai": "gpt-6-luna",
     "cloudflare": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
@@ -41,6 +42,18 @@ def settings() -> tuple[str, str]:
     return provider, env("LLM_MODEL", DEFAULT_MODELS[provider])
 
 
+def ollama_url() -> str:
+    """OLLAMA_HOST: host, host:port or full URL. Empty means this computer."""
+    host = env("OLLAMA_HOST", "")
+    if not host:
+        return "http://localhost:11434"
+    if "://" not in host:
+        host = "http://" + host
+    if not re.search(r":\d+$", host):
+        host += ":11434"
+    return host
+
+
 @lru_cache
 def get_llm() -> BaseChatModel:
     provider, model = settings()
@@ -50,7 +63,7 @@ def get_llm() -> BaseChatModel:
 
         return ChatOllama(
             model=model,
-            base_url=env("OLLAMA_BASE_URL", "http://localhost:11434"),
+            base_url=ollama_url(),
             client_kwargs={"timeout": TIMEOUT_SECONDS},
         )
 

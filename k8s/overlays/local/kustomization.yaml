@@ -1,8 +1,0 @@
-# Settings for this computer. A cloud deployment gets its own folder next to this one.
-apiVersion: kustomize.config.k8s.io/v1beta1
-kind: Kustomization
-namespace: chatbot
-resources:
-  - ../../base
-configMapGenerator:
-  - { name: llm-config, envs: [llm.env] }

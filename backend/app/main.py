@@ -1,34 +1,36 @@
-"""HTTP API."""
+"""HTTP API. Also serves the built frontend, so one process runs everything."""
 
 import logging
 import uuid
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.staticfiles import StaticFiles
 from langchain_core.messages import HumanMessage
-from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
-from prometheus_fastapi_instrumentator import Instrumentator
+from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from pydantic import BaseModel, Field
 
-from app.db import create_pool
 from app.graph import build_graph
-from app.llm import ConfigError, settings
-from app.tracing import setup_tracing
+from app.llm import ConfigError, env, settings
 
 logger = logging.getLogger("uvicorn.error")
+
+ROOT = Path(__file__).resolve().parents[2]
+FRONTEND_DIST = ROOT / "frontend" / "dist"
+# Chat history lives in one SQLite file. Delete it to erase all chats.
+DB_PATH = Path(env("CHAT_DB", str(ROOT / "data" / "chat.db")))
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    setup_tracing()
-    async with create_pool() as pool:
-        app.state.pool = pool
-        app.state.graph = build_graph(AsyncPostgresSaver(pool))
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    async with AsyncSqliteSaver.from_conn_string(str(DB_PATH)) as saver:
+        app.state.graph = build_graph(saver)
         yield
 
 
 app = FastAPI(title="Chatbot", lifespan=lifespan)
-Instrumentator(excluded_handlers=["/metrics", "/healthz", "/readyz"]).instrument(app).expose(app)
 
 
 class ChatRequest(BaseModel):
@@ -59,17 +61,9 @@ def config(thread_id: uuid.UUID) -> dict:
     return {"configurable": {"thread_id": str(thread_id)}}
 
 
-@app.get("/healthz")
 @app.get("/api/healthz")
 def healthz() -> dict:
     return {"status": "ok"}
-
-
-@app.get("/readyz")
-async def readyz(request: Request) -> dict:
-    async with request.app.state.pool.connection(timeout=3) as conn:
-        await conn.execute("SELECT 1")
-    return {"status": "ready"}
 
 
 @app.post("/api/chat")
@@ -107,3 +101,8 @@ async def history(thread_id: uuid.UUID, request: Request) -> History:
             if m.type in roles
         ],
     )
+
+
+# Last, so it never hides an /api route. Skipped until the frontend is built.
+if FRONTEND_DIST.is_dir():
+    app.mount("/", StaticFiles(directory=FRONTEND_DIST, html=True), name="frontend")

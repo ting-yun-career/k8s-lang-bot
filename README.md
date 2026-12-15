@@ -1,73 +1,38 @@
 # k8s-lang-bot
 
-A **domain-agnostic** chatbot baseline: one-page site, chat with history. **No RAG yet.**
-
-A local copy of a production-style setup. All tools are **free**.
-
-## How it fits
+A **domain-agnostic** chatbot: one-page site, chat with history. No Kubernetes, no Docker. One Python process serves the API and the website.
 
 ```
-browser ──> gateway ─┬─> frontend ×2
-                     ├─/api─> backend ×2 ──> LangGraph ──> LLM (Ollama by default)
-                     │                  └──> Postgres (history)
-                     ├─> Grafana  <── Prometheus (numbers), Loki <── Alloy (logs)
-                     └─> Phoenix  <── traces from backend
+browser ──> FastAPI (uvicorn) ─┬─ /api ──> LangGraph ──> LLM (Ollama by default)
+                               │                    └──> SQLite file (history)
+                               └─ /    ──> built React site (frontend/dist)
 ```
-
-Chatbot flow: [docs/graph.md](docs/graph.md), updated on each deploy.
 
 ## Run
 
-**Needs:** Docker Desktop, kind, kubectl, Ollama with `qwen3:4b-instruct-2507-q4_K_M`.
+**Needs:** Python 3.12, Node 22.12+ (only to build the site once), an LLM (Ollama with `gemma4:26b` by default).
 
 ```bash
-./scripts/deploy.sh   # first run, and after a code change
-./scripts/test.sh     # check every part
-./scripts/test.sh history grafana   # check some parts
+./run.sh
 ```
 
-| Open | Address |
-|---|---|
-| Website | http://chatbot.localhost |
-| Grafana (dashboard "Chatbot") | http://grafana.chatbot.localhost |
-| Phoenix (traces) | http://phoenix.chatbot.localhost |
+Open http://localhost:8080. The first run creates `backend/.venv`, copies `.env.example` to `.env`, and builds the site. Stop with Ctrl+C.
 
-Open to **this computer only**. Grafana has **no login**.
+Chat history is saved in `data/chat.db`. Delete the file to erase all chats.
 
-**Phoenix login:** `admin@localhost` / `1234`. The login form is already filled in. Demo password, set by `deploy.sh`. Do not use it outside this computer.
-
-**Stop:** `docker stop chatbot-control-plane chatbot-worker chatbot-worker2`
-**Start:** `systemctl --user start docker-desktop`, then `docker start chatbot-control-plane chatbot-worker chatbot-worker2`
-**Delete (erases chat history):** `kind delete cluster --name chatbot`
-
-## Tools
-
-| Tool | Job |
-|---|---|
-| **kind** | Local k8s cluster: 1 control plane, 2 workers |
-| **Envoy Gateway** | Front door, routes by web address |
-| **Kustomize** | k8s files: `k8s/base` + `k8s/overlays/local` |
-| **Postgres + pgvector** | Chat history; pgvector is ready for RAG |
-| **LangGraph** | Chatbot flow: llm |
-| **Phoenix + OpenTelemetry** | Steps of each reply |
-| **Prometheus + Grafana** | Metrics and dashboard |
-| **Loki + Alloy** | Logs from all pods |
-| **Tempo** | Traces for Grafana → Drilldown → Traces |
-| **k9s** | k8s screen in the terminal: run `k9s` |
-| **metrics-server** | CPU and memory numbers: `kubectl top pods`, k9s |
+After changing the frontend, rebuild it: `cd frontend && npm run build`.
+For live reload while editing, run `npm run dev` in `frontend/` (http://localhost:5173) next to `./run.sh`; it forwards `/api` to port 8080.
 
 ## Switch LLM
 
-1. Put the key in `backend/.env` (not in git).
-2. Run:
+Edit `.env`, then restart `./run.sh`:
 
-```bash
-./scripts/use-llm.sh ollama
-./scripts/use-llm.sh claude
-./scripts/use-llm.sh openai
-./scripts/use-llm.sh cloudflare
-./scripts/use-llm.sh claude claude-sonnet-5-5   # pick a model
-```
+| Setting | Meaning |
+|---|---|
+| `LLM_PROVIDER` | `ollama` (default), `claude`, `openai`, `cloudflare` |
+| `LLM_MODEL` | Empty = the provider's default (see `DEFAULT_MODELS` in `backend/app/llm.py`) |
+| `OLLAMA_HOST` | Another Ollama server, e.g. `10.0.0.200:11434`. Empty = this computer |
+| `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `CLOUDFLARE_*` | Keys for the cloud providers |
 
 Cloud providers cost money.
 
@@ -78,30 +43,4 @@ Cloud providers cost money.
 | Bot behaviour and facts | [backend/app/prompt.md](backend/app/prompt.md) |
 | Page and chat text | [frontend/src/site.ts](frontend/src/site.ts) |
 | Tab title and description | [frontend/index.html](frontend/index.html) |
-| Colours | top of [frontend/src/index.css](frontend/src/index.css) |
-
-Then run `./scripts/deploy.sh`.
-
-## API
-
-- `POST /api/chat` `{ "message": "Hi", "thread_id": "<uuid, optional>" }` → `{ "reply", "thread_id", "provider", "model" }`
-- `GET /api/chat/{thread_id}` → the conversation
-
-## Database
-
-```bash
-kubectl exec -it postgres-0 -- psql -U postgres -d chatbot
-```
-
-Passwords are generated into `k8s/overlays/local/db.env` (not in git).
-
-## Dev without rebuilding
-
-```bash
-kubectl port-forward svc/postgres 5432   # keep open
-cd backend && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-DATABASE_URL=postgresql://postgres:<password>@localhost:5432/chatbot \
-  .venv/bin/uvicorn app.main:app --port 8080
-
-cd frontend && npm install && npm run dev   # http://localhost:5173
-```
+| Chatbot flow | [backend/app/graph.py](backend/app/graph.py) |
