@@ -23,7 +23,7 @@ async def lifespan(app: FastAPI):
     setup_tracing()
     async with create_pool() as pool:
         app.state.pool = pool
-        app.state.graph = build_graph(pool, AsyncPostgresSaver(pool))
+        app.state.graph = build_graph(AsyncPostgresSaver(pool))
         yield
 
 

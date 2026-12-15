@@ -1,6 +1,6 @@
 # k8s-lang-bot
 
-A **domain-agnostic** chatbot baseline: one-page site, chat with history and RAG.
+A **domain-agnostic** chatbot baseline: one-page site, chat with history. **No RAG yet.**
 
 A local copy of a production-style setup. All tools are **free**.
 
@@ -9,19 +9,21 @@ A local copy of a production-style setup. All tools are **free**.
 ```
 browser ──> gateway ─┬─> frontend ×2
                      ├─/api─> backend ×2 ──> LangGraph ──> LLM (Ollama by default)
-                     │                  └──> Postgres (history, RAG vectors)
+                     │                  └──> Postgres (history)
                      ├─> Grafana  <── Prometheus (numbers), Loki <── Alloy (logs)
                      └─> Phoenix  <── traces from backend
 ```
 
+Chatbot flow: [docs/graph.md](docs/graph.md), updated on each deploy.
+
 ## Run
 
-**Needs:** Docker Desktop, kind, kubectl, Ollama with `qwen3:4b-instruct-2507-q4_K_M` and `nomic-embed-text`.
+**Needs:** Docker Desktop, kind, kubectl, Ollama with `qwen3:4b-instruct-2507-q4_K_M`.
 
 ```bash
 ./scripts/deploy.sh   # first run, and after a code change
 ./scripts/test.sh     # check every part
-./scripts/test.sh rag grafana   # check some parts
+./scripts/test.sh history grafana   # check some parts
 ```
 
 | Open | Address |
@@ -45,8 +47,8 @@ Open to **this computer only**. Grafana has **no login**.
 | **kind** | Local k8s cluster: 1 control plane, 2 workers |
 | **Envoy Gateway** | Front door, routes by web address |
 | **Kustomize** | k8s files: `k8s/base` + `k8s/overlays/local` |
-| **Postgres + pgvector** | Chat history and RAG vectors |
-| **LangGraph** | Chatbot flow: retrieve → llm |
+| **Postgres + pgvector** | Chat history; pgvector is ready for RAG |
+| **LangGraph** | Chatbot flow: llm |
 | **Phoenix + OpenTelemetry** | Steps of each reply |
 | **Prometheus + Grafana** | Metrics and dashboard |
 | **Loki + Alloy** | Logs from all pods |
@@ -67,19 +69,18 @@ Open to **this computer only**. Grafana has **no login**.
 ./scripts/use-llm.sh claude claude-sonnet-5-5   # pick a model
 ```
 
-Cloud providers cost money. RAG always uses Ollama.
+Cloud providers cost money.
 
 ## Adapt to a domain
 
 | Change | File |
 |---|---|
-| Bot behaviour | [backend/app/prompt.md](backend/app/prompt.md) |
-| Facts for RAG (**sample data**) | [backend/app/knowledge.md](backend/app/knowledge.md) |
+| Bot behaviour and facts | [backend/app/prompt.md](backend/app/prompt.md) |
 | Page and chat text | [frontend/src/site.ts](frontend/src/site.ts) |
 | Tab title and description | [frontend/index.html](frontend/index.html) |
 | Colours | top of [frontend/src/index.css](frontend/src/index.css) |
 
-Then run `./scripts/deploy.sh`. If you change `knowledge.md`, update `t_rag` in [scripts/test.sh](scripts/test.sh).
+Then run `./scripts/deploy.sh`.
 
 ## API
 

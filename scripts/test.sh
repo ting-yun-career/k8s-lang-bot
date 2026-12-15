@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Smoke tests, one per dependency. All: scripts/test.sh   Some: scripts/test.sh rag grafana
+# Smoke tests, one per dependency. All: scripts/test.sh   Some: scripts/test.sh history grafana
 source "$(dirname "$0")/env.sh"
 set +e
 
@@ -22,9 +22,7 @@ t_tools() {
 }
 t_ollama_models() {
   local list; list=$(ollama list)
-  grep -q '^qwen3:4b-instruct' <<<"$list" && grep -q '^nomic-embed-text' <<<"$list" &&
-    get http://127.0.0.1:11434/api/embed -d '{"model":"nomic-embed-text","input":"hi"}' |
-    json 'len(d["embeddings"][0]) == 768'
+  grep -q '^qwen3:4b-instruct' <<<"$list"
 }
 t_cluster() {
   [ "$(kc get nodes --no-headers | grep -cw Ready)" = 3 ] &&
@@ -46,8 +44,8 @@ t_gateway() {
   get "$SITE/api/healthz" && ! curl -s -m 3 localhost:8080 >/dev/null
 }
 t_postgres() {
-  local sql="SELECT (SELECT count(*) FROM pg_extension WHERE extname='vector'), to_regclass('checkpoints'), (SELECT count(*) FROM documents) > 0"
-  [ "$(kc exec postgres-0 -- psql -U postgres -d chatbot -tAc "$sql")" = "1|checkpoints|t" ]
+  local sql="SELECT (SELECT count(*) FROM pg_extension WHERE extname='vector'), to_regclass('checkpoints')"
+  [ "$(kc exec postgres-0 -- psql -U postgres -d chatbot -tAc "$sql")" = "1|checkpoints" ]
 }
 t_backend_libraries() {
   inpod "
@@ -60,17 +58,6 @@ t_history() {
   local id; id=$(uuid)
   chat 'My name is Sam.' "$id" >/dev/null && chat 'What is my name?' "$id" >/dev/null &&
     get "$SITE/api/chat/$id" | json '[m["role"] for m in d["messages"]] == ["user","assistant"]*2'
-}
-t_rag() {
-  inpod "
-import asyncio
-from app.db import create_pool
-from app.rag import retrieve
-async def main():
-    async with create_pool() as pool:
-        rows = await retrieve(pool, 'Where are my conversations stored?', 1)
-        assert rows[0]['title'] == 'Privacy', rows
-asyncio.run(main())"
 }
 t_phoenix() {
   chat 'Hi' "$(uuid)" >/dev/null || return 1
@@ -165,7 +152,7 @@ t_rollout() {
   [ "$bad" = 0 ]
 }
 
-all="tools ollama_models cluster ollama_from_pods gateway postgres backend_libraries history rag
+all="tools ollama_models cluster ollama_from_pods gateway postgres backend_libraries history
      phoenix tempo prometheus metrics_server grafana loki_alloy frontend_build browser_chat cloud_llm rollout"
 for name in ${@:-$all}; do
   out=$("t_$name" 2>&1); code=$?

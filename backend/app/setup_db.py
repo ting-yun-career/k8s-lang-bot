@@ -1,4 +1,4 @@
-"""Create tables and load knowledge. Runs before the backend starts."""
+"""Create tables. Runs before the backend starts."""
 
 import time
 
@@ -7,7 +7,6 @@ from langgraph.checkpoint.postgres import PostgresSaver
 from psycopg.rows import dict_row
 
 from app.llm import require
-from app.rag import ingest
 
 LOCK = 727001
 
@@ -36,7 +35,6 @@ def main() -> None:
         while not conn.execute("SELECT pg_try_advisory_lock(%s) AS ok", (LOCK,)).fetchone()["ok"]:
             time.sleep(1)
         PostgresSaver(conn).setup()
-        print(f"loaded {ingest(conn)} documents")
 
 
 if __name__ == "__main__":

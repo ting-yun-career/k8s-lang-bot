@@ -28,6 +28,7 @@ kc apply -k k8s/overlays/local
 kc rollout restart deployment/{backend,frontend,phoenix}
 wait_rollout
 set_phoenix_password
+save_graph
 kc wait gateway/chatbot --for=condition=Programmed --timeout=300s
 
 cat <<END
