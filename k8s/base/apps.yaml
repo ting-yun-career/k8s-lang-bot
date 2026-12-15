@@ -1,0 +1,124 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+spec:
+  replicas: 2
+  minReadySeconds: 5
+  strategy:
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+  selector:
+    matchLabels: { app: backend }
+  template:
+    metadata:
+      labels: { app: backend }
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8080"
+        prometheus.io/job: backend
+    spec:
+      # Longer than the LLM timeout, so a rollout does not cut off a chat.
+      terminationGracePeriodSeconds: 150
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          matchLabelKeys: [pod-template-hash] # spread each version on its own
+          labelSelector: { matchLabels: { app: backend } }
+      securityContext: { runAsNonRoot: true }
+      initContainers:
+        - name: setup-db
+          image: chatbot-backend:dev
+          imagePullPolicy: IfNotPresent
+          command: ["python", "-m", "app.setup_db"]
+          envFrom:
+            - configMapRef: { name: llm-config }
+            - secretRef: { name: llm-keys }
+          env:
+            - name: DATABASE_URL
+              valueFrom: { secretKeyRef: { name: db-credentials, key: DATABASE_URL } }
+            - { name: OLLAMA_BASE_URL, value: "http://host.docker.internal:11434" }
+            - { name: PHOENIX_ENDPOINT, value: "http://phoenix:6006/v1/traces" }
+            - name: PHOENIX_API_KEY
+              valueFrom: { secretKeyRef: { name: db-credentials, key: PHOENIX_ADMIN_SECRET } }
+      containers:
+        - name: backend
+          image: chatbot-backend:dev
+          imagePullPolicy: IfNotPresent
+          ports: [{ containerPort: 8080 }]
+          envFrom:
+            - configMapRef: { name: llm-config }
+            - secretRef: { name: llm-keys }
+          env:
+            - name: DATABASE_URL
+              valueFrom: { secretKeyRef: { name: db-credentials, key: DATABASE_URL } }
+            - { name: OLLAMA_BASE_URL, value: "http://host.docker.internal:11434" }
+            - { name: PHOENIX_ENDPOINT, value: "http://phoenix:6006/v1/traces" }
+            - { name: TEMPO_ENDPOINT, value: "http://tempo:4318/v1/traces" }
+            - { name: OTEL_SERVICE_NAME, value: backend }
+            - name: PHOENIX_API_KEY
+              valueFrom: { secretKeyRef: { name: db-credentials, key: PHOENIX_ADMIN_SECRET } }
+          lifecycle:
+            preStop: { sleep: { seconds: 10 } }
+          readinessProbe:
+            httpGet: { path: /readyz, port: 8080 }
+          livenessProbe:
+            httpGet: { path: /healthz, port: 8080 }
+            periodSeconds: 20
+          resources:
+            requests: { cpu: 50m, memory: 200Mi }
+            limits: { memory: 512Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: backend
+spec:
+  selector: { app: backend }
+  ports: [{ port: 8080, targetPort: 8080 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend
+spec:
+  replicas: 2
+  minReadySeconds: 5
+  strategy:
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+  selector:
+    matchLabels: { app: frontend }
+  template:
+    metadata:
+      labels: { app: frontend }
+    spec:
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          matchLabelKeys: [pod-template-hash] # spread each version on its own
+          labelSelector: { matchLabels: { app: frontend } }
+      securityContext: { runAsNonRoot: true }
+      containers:
+        - name: frontend
+          image: chatbot-frontend:dev
+          imagePullPolicy: IfNotPresent
+          ports: [{ containerPort: 8080 }]
+          lifecycle:
+            preStop: { sleep: { seconds: 10 } }
+          readinessProbe:
+            httpGet: { path: /, port: 8080 }
+          livenessProbe:
+            httpGet: { path: /, port: 8080 }
+            periodSeconds: 20
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { memory: 64Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend
+spec:
+  selector: { app: frontend }
+  ports: [{ port: 80, targetPort: 8080 }]

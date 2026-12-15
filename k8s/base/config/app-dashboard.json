@@ -1,0 +1,151 @@
+{
+ "uid": "chatbot",
+ "title": "Chatbot",
+ "time": {
+  "from": "now-30m",
+  "to": "now"
+ },
+ "refresh": "10s",
+ "schemaVersion": 39,
+ "panels": [
+  {
+   "id": 1,
+   "title": "Requests per second",
+   "type": "timeseries",
+   "datasource": {
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 0,
+    "w": 12,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "reqps"
+    }
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum by (handler) (rate(http_requests_total{job=\"backend\"}[2m]))",
+     "datasource": {
+      "uid": "prometheus"
+     },
+     "legendFormat": "{{handler}}"
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "title": "Errors per second",
+   "type": "timeseries",
+   "datasource": {
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 0,
+    "w": 12,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "reqps"
+    }
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum by (status) (rate(http_requests_total{job=\"backend\",status!=\"2xx\"}[2m])) or vector(0)",
+     "datasource": {
+      "uid": "prometheus"
+     },
+     "legendFormat": "{{status}}"
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "title": "Chat reply time (95th percentile)",
+   "type": "timeseries",
+   "datasource": {
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 8,
+    "w": 12,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s"
+    }
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "histogram_quantile(0.95, sum by (le) (rate(http_request_duration_highr_seconds_bucket{job=\"backend\"}[5m])))",
+     "datasource": {
+      "uid": "prometheus"
+     },
+     "legendFormat": "p95"
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "title": "Memory per pod",
+   "type": "timeseries",
+   "datasource": {
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 8,
+    "w": 12,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "bytes"
+    }
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum by (pod) (container_memory_working_set_bytes{namespace=\"chatbot\",container!=\"\",container!=\"POD\"})",
+     "datasource": {
+      "uid": "prometheus"
+     },
+     "legendFormat": "{{pod}}"
+    }
+   ]
+  },
+  {
+   "id": 5,
+   "title": "Backend logs",
+   "type": "logs",
+   "datasource": {
+    "uid": "loki"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 16,
+    "w": 24,
+    "h": 10
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "uid": "loki"
+     },
+     "expr": "{app=\"backend\"} != \"/healthz\" != \"/readyz\" != \"/metrics\""
+    }
+   ]
+  }
+ ]
+}
