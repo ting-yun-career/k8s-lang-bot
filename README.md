@@ -1,46 +1,47 @@
 # k8s-lang-bot
 
-A **domain-agnostic** chatbot: one-page site, chat with history. No Kubernetes, no Docker. One Python process serves the API and the website.
+A minimal LangGraph chatbot. No web server, no frontend, no database: one graph, one terminal loop.
 
 ```
-browser ──> FastAPI (uvicorn) ─┬─ /api ──> LangGraph ──> LLM (Ollama by default)
-                               │                    └──> SQLite file (history)
-                               └─ /    ──> built React site (frontend/dist)
+src/chat.py ──> src/graph.py: START ──> llm ──> END ──> Ollama
 ```
+
+| File | Job |
+|---|---|
+| [graph.py](src/graph.py) | The LangGraph flow. Add nodes here |
+| [llm.py](src/llm.py) | Creates the Ollama model from the settings in `.env` |
+| [prompts/prompt.md](src/prompts/prompt.md) | System prompt: bot behaviour and facts |
+| [chat.py](src/chat.py) | Terminal chat loop. History is kept in memory for the run |
+| [tracing.py](src/tracing.py) | Optional: sends traces to Phoenix |
 
 ## Run
 
-**Needs:** Python 3.12, Node 22.12+ (only to build the site once), an LLM (Ollama with `gemma4:26b` by default).
+**Needs:** Python 3.12 and an LLM (Ollama with `gemma4:26b` by default).
 
 ```bash
-./run.sh
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+cp .env.example .env
+.venv/bin/python src/chat.py
 ```
 
-Open http://localhost:8080. The first run creates `backend/.venv`, copies `.env.example` to `.env`, and builds the site. Stop with Ctrl+C.
+Type a message and press Enter. Ctrl+D quits.
 
-Chat history is saved in `data/chat.db`. Delete the file to erase all chats.
-
-After changing the frontend, rebuild it: `cd frontend && npm run build`.
-For live reload while editing, run `npm run dev` in `frontend/` (http://localhost:5173) next to `./run.sh`; it forwards `/api` to port 8080.
-
-## Switch LLM
-
-Edit `.env`, then restart `./run.sh`:
+## Settings (`.env`)
 
 | Setting | Meaning |
 |---|---|
-| `LLM_PROVIDER` | `ollama` (default), `claude`, `openai`, `cloudflare` |
-| `LLM_MODEL` | Empty = the provider's default (see `DEFAULT_MODELS` in `backend/app/llm.py`) |
+| `LLM_MODEL` | Ollama model. Empty = `gemma4:26b` (see `DEFAULT_MODEL` in `src/llm.py`) |
 | `OLLAMA_HOST` | Another Ollama server, e.g. `10.0.0.200:11434`. Empty = this computer |
-| `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `CLOUDFLARE_*` | Keys for the cloud providers |
+| `PHOENIX_ENDPOINT` | Where to send traces. Empty = no tracing |
 
-Cloud providers cost money.
+## Traces (optional)
 
-## Adapt to a domain
+Phoenix shows each run as a tree: the LangGraph run, its `llm` node, and the model call with prompt, reply, token counts and timing. It has many libraries, so it gets its own environment:
 
-| Change | File |
-|---|---|
-| Bot behaviour and facts | [backend/app/prompt.md](backend/app/prompt.md) |
-| Page and chat text | [frontend/src/site.ts](frontend/src/site.ts) |
-| Tab title and description | [frontend/index.html](frontend/index.html) |
-| Chatbot flow | [backend/app/graph.py](backend/app/graph.py) |
+```bash
+python3 -m venv phoenix/.venv && phoenix/.venv/bin/pip install -r phoenix/requirements.txt
+PHOENIX_WORKING_DIR=.phoenix-data phoenix/.venv/bin/phoenix serve   # http://localhost:6006
+```
+
+Leave it running, set `PHOENIX_ENDPOINT=http://localhost:6006/v1/traces` in `.env`, run `src/chat.py`, then open the `chatbot` project.
+If Phoenix is not running, clear `PHOENIX_ENDPOINT`, or the exit shows connection errors.
